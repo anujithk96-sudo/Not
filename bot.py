@@ -137,6 +137,20 @@ def get_show(show_id):
     with db() as con:
         return con.execute("SELECT * FROM shows WHERE id=?", (show_id,)).fetchone()
 
+
+async def get_latest_candidates(show):
+    """Return publicly exposed episode/watch links in page order.
+
+    Page order is only a best-effort signal; JioHotstar may render data with
+    JavaScript or hide the true latest episode behind app/API responses.
+    """
+    title, description, candidates = await asyncio.to_thread(extract_page, show["url"])
+    # extract_page preserves the order in which public HTML links were found.
+    # Treat the first candidate as the page's leading/latest candidate, not a
+    # guaranteed latest episode.
+    items = list(candidates.items())
+    return title or show["title"] or f"Show {show['id']}", items
+
 async def check_all():
     with db() as con:
         shows = con.execute("SELECT * FROM shows").fetchall()
@@ -259,20 +273,93 @@ async def mysubs(_, message: Message):
         f"{r['id']}. {r['title'] or 'JioHotstar show'}" for r in rows
     ))
 
+
+
+@app.on_message(filters.command(["latest", "checknow"]) & filters.private)
+async def latest_now(_, message: Message):
+    """Show the latest candidate link currently exposed on each saved show page."""
+    arg = message.command[1] if len(message.command) > 1 else None
+    if arg and not arg.isdigit():
+        return await message.reply_text("Usage: /latest or /latest <show_id>")
+    if arg:
+        show = get_show(int(arg))
+        if not show:
+            return await message.reply_text("Show ID not found. Use /shows.")
+        selected = [show]
+    else:
+        with db() as con:
+            selected = con.execute("SELECT * FROM shows ORDER BY id").fetchall()
+
+    if not selected:
+        return await message.reply_text("No shows added yet. Admin: use /addshow <JioHotstar show URL>.")
+
+    status = await message.reply_text("🔎 Checking the latest publicly listed episode links...")
+    results = []
+    for show in selected:
+        try:
+            show_name, items = await get_latest_candidates(show)
+            if not items:
+                results.append(
+                    f"📺 <b>{show_name}</b> (ID: {show['id']})\n"
+                    "Latest episode link: <b>N/A</b>\n"
+                    "The public page did not expose an episode/watch link."
+                )
+                continue
+            ep_url, ep_title = items[0]
+            results.append(
+                f"📺 <b>{show_name}</b> (ID: {show['id']})\n"
+                f"<b>Latest listed episode:</b> {ep_title or 'N/A'}\n"
+                f'<b>Link:</b> <a href="{ep_url}">Open on JioHotstar</a>\n'
+                "<i>Based on the first episode/watch link exposed in the public page; "
+                "not guaranteed to be the newest if JioHotstar page data is incomplete.</i>"
+            )
+        except Exception as e:
+            log.warning("Latest check failed for show %s: %s", show["id"], e)
+            results.append(
+                f"📺 <b>{show['title'] or 'Show'}</b> (ID: {show['id']})\n"
+                f"Latest episode link: <b>N/A</b>\n"
+                f"Could not read public page: {clean_text(str(e))[:180]}"
+            )
+    await status.edit_text("\\n\n".join(results), disable_web_page_preview=True)
+    # Also run the duplicate-protected notification scan for subscribers.
+    await check_all()
+
 async def monitor_loop():
+    # Run an initial scan, then scheduled scans. Android automation can request
+    # an immediate scan by touching data/check_now.flag.
     while True:
-        await check_all()
+        try:
+            flag_path = os.path.join(os.path.dirname(DB_PATH) or ".", "check_now.flag")
+            if os.path.exists(flag_path):
+                try:
+                    os.remove(flag_path)
+                except OSError:
+                    pass
+                log.info("Manual/mobile-triggered scan requested.")
+                await check_all()
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Monitor loop error")
+            await asyncio.sleep(10)
+
+async def scheduled_monitor_loop():
+    while True:
         await asyncio.sleep(CHECK_INTERVAL * 60)
+        await check_all()
 
 async def main():
     init_db()
     await app.start()
     log.info("Bot started. Checking every %s minutes.", CHECK_INTERVAL)
-    task = asyncio.create_task(monitor_loop())
+    trigger_task = asyncio.create_task(monitor_loop())
+    schedule_task = asyncio.create_task(scheduled_monitor_loop())
     try:
         await asyncio.Event().wait()
     finally:
-        task.cancel()
+        trigger_task.cancel()
+        schedule_task.cancel()
         await app.stop()
 
 if __name__ == "__main__":

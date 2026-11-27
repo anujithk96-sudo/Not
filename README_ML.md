@@ -74,3 +74,62 @@ python bot.py
 ### ഉറപ്പുള്ള ഓട്ടോമേഷൻ സംബന്ധിച്ച്
 
 Render/Terminal support എന്നത് bot-നെ run ചെയ്യാനുള്ള deployment support മാത്രമാണ്. JioHotstar public page-ൽ episode URL പുറത്തുവിടുന്നില്ലെങ്കിൽ bot-ന് അത് സ്വയം കണ്ടെത്താൻ കഴിയില്ല. Public metadata ലഭ്യത അനുസരിച്ചാണ് alerts വരുന്നത്.
+
+
+## Termux: ഫോൺ Boot + Telegram തുറക്കുമ്പോൾ Scan
+
+ഈ സൗകര്യങ്ങൾ Android-ലെ Termux പതിപ്പിനുള്ളതാണ്. ഫോൺ പൂർണ്ണമായി ഓഫ് ആയിരിക്കുമ്പോൾ ഒന്നും പ്രവർത്തിക്കില്ല. ഫോൺ വീണ്ടും ഓൺ ആകുമ്പോൾ Termux:Boot വഴി ബോട്ട് തുടങ്ങും. Telegram തുറക്കുമ്പോൾ MacroDroid + Termux:Tasker വഴി ഉടൻ ഒരു scan trigger ചെയ്യും.
+
+### 1) Termux-ൽ project സ്ഥാപിക്കുക
+ZIP extract ചെയ്ത് project folder `~/JioHotstar_OTT_Notification_Bot` എന്ന പേരിൽ വയ്ക്കുക. Termux-ൽ:
+```bash
+pkg update -y
+pkg install python termux-api -y
+pip install -r requirements.txt
+```
+`.env` പൂരിപ്പിച്ച് ഒരിക്കൽ `python bot.py` പ്രവർത്തിക്കുന്നുവെന്ന് ഉറപ്പാക്കുക.
+
+### 2) ഫോൺ Restart ആയാൽ auto-start
+1. F-Droid വഴി Termux:Boot ഇൻസ്റ്റാൾ ചെയ്യുക (Termux-നോടൊപ്പം ഒരേ source/version family ഉപയോഗിക്കുക).
+2. Termux:Boot app ഒരിക്കൽ തുറക്കുക.
+3. താഴെയുള്ള commands നടത്തുക:
+```bash
+mkdir -p ~/.termux/boot
+cp ~/JioHotstar_OTT_Notification_Bot/termux/boot/start_bot.sh ~/.termux/boot/
+chmod +x ~/.termux/boot/start_bot.sh
+```
+4. Android Settings-ൽ Termux, Termux:Boot എന്നിവയുടെ Battery usage-ൽ unrestricted/Don't optimize അനുവദിക്കുക. ഫോൺ നിർമ്മാതാവിന്റെ auto-start setting ഉണ്ടെങ്കിൽ അനുവദിക്കുക.
+
+### 3) Telegram തുറക്കുമ്പോൾ scan trigger
+1. Termux:Tasker plugin ഇൻസ്റ്റാൾ ചെയ്യുക.
+2. MacroDroid ഇൻസ്റ്റാൾ ചെയ്യുക.
+3. MacroDroid-ൽ Macro സൃഷ്ടിക്കുക:
+   - Trigger: Applications → Application Launched → Telegram
+   - Action: Plugins → Termux:Tasker → Run Command
+   - Script: `telegram_open_check.sh`
+   - Working directory: `~/.termux/tasker`
+4. Script താഴെ പറയുന്ന folder-ൽ ഉണ്ടെന്ന് ഉറപ്പാക്കുക:
+```bash
+mkdir -p ~/.termux/tasker
+cp ~/JioHotstar_OTT_Notification_Bot/termux/tasker/telegram_open_check.sh ~/.termux/tasker/
+chmod +x ~/.termux/tasker/telegram_open_check.sh
+```
+MacroDroid/Termux:Tasker permissions ആവശ്യപ്പെട്ടാൽ അനുവദിക്കുക. MacroDroid plugin UI-യിലെ script selection/field പേരുകൾ version അനുസരിച്ച് മാറാം.
+
+### 4) Manual scan
+Telegram-ൽ bot-ിനോട് `/checknow` അയച്ചാൽ ഉടൻ ഒരു scan നടത്തും.
+
+### പരിധികൾ
+- Telegram തുറക്കുമ്പോഴുള്ള automation പ്രവർത്തിക്കാൻ ഫോൺ ഓണായിരിക്കണം; MacroDroid-ന് background/autostart permissions വേണം.
+- ഫോൺ ഓഫ് ആയിരിക്കുമ്പോൾ പുതിയ episode വന്നാലും ആ സമയത്ത് scan നടക്കില്ല. ഫോൺ വീണ്ടും ഓൺ/Telegram തുറന്നാൽ അടുത്ത scan നടക്കും.
+- ഇത് page scan trigger മാത്രമാണ്. JioHotstar public page-ൽ episode URL ലഭ്യമല്ലെങ്കിൽ link കണ്ടെത്താൻ കഴിയില്ല; DRM bypass/download ചെയ്യുന്നില്ല.
+- Android battery management ചില ഫോണുകളിൽ background scripts നിർത്താം. Termux:Boot/Tasker/MacroDroid എല്ലാം ശരിയായി configure ചെയ്ത് പരീക്ഷിക്കണം.
+
+
+## ഏറ്റവും പുതിയ എപ്പിസോഡ് ലിങ്ക് ഉടൻ പരിശോധിക്കാൻ
+
+- `/latest` — ചേർത്തിട്ടുള്ള എല്ലാ സീരിയലുകളുടെയും പേജിൽ ഇപ്പോൾ പൊതുവായി കാണുന്ന ആദ്യ episode/watch link തിരികെ നൽകും.
+- `/latest 2` — ID 2 ഉള്ള സീരിയലിന് മാത്രം പരിശോധിക്കും.
+- `/checknow` — `/latest` പോലെ ഉടൻ പരിശോധിക്കുകയും തുടർന്ന് പുതിയതായി കണ്ടെത്തിയ ലിങ്കുകൾ subscribers-ക്ക് അയയ്ക്കാനുള്ള duplicate-protected scan നടത്തുകയും ചെയ്യും.
+
+**കൃത്യത സംബന്ധിച്ച കുറിപ്പ്:** നിലവിലെ public-page parser HTML-ൽ ലഭിക്കുന്ന episode/watch links-ന്റെ ക്രമം ഉപയോഗിച്ചാണ് candidate തിരഞ്ഞെടുക്കുന്നത്. ഇത് JioHotstar-ന്റെ ഔദ്യോഗിക latest-episode feed അല്ല. പേജ് JavaScript വഴി മാത്രം episode list നൽകുകയോ ക്രമം മറിച്ചായിരിക്കുകയോ ചെയ്താൽ യഥാർത്ഥ ഏറ്റവും പുതിയ എപ്പിസോഡ് ഉറപ്പിക്കാൻ കഴിയില്ല. അത്തരം സാഹചര്യത്തിൽ `N/A` അല്ലെങ്കിൽ തെറ്റായ candidate ഒഴിവാക്കാൻ source validation ആവശ്യമാണ്. DRM-protected stream access/download ചെയ്യുന്നില്ല.
